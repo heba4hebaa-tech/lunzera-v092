@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
@@ -60,7 +60,7 @@ class LunzeraDesignTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: background,
       appBarTheme: AppBarTheme(backgroundColor: background, foregroundColor: text, elevation: 0, surfaceTintColor: Colors.transparent),
-      cardTheme: CardTheme(color: scheme.surface, surfaceTintColor: Colors.transparent, elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: outline))),
+      cardTheme: CardThemeData(color: scheme.surface, surfaceTintColor: Colors.transparent, elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: outline))),
       inputDecorationTheme: InputDecorationTheme(
         filled: true, fillColor: scheme.surface,
         labelStyle: TextStyle(color: text.withOpacity(.78)),

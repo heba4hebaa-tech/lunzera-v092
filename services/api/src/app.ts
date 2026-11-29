@@ -31,7 +31,9 @@ export function createApp() {
   app.use(helmet());
   app.use(cors({ origin: config.corsOrigin.split(',').map((v) => v.trim()) }));
   app.use(express.json({ limit: '1mb', verify: (req, _res, buffer) => {
-    if (req.originalUrl?.startsWith('/api/meta/webhook') || req.originalUrl?.startsWith('/api/whatsapp/webhook') || req.originalUrl?.startsWith('/api/instagram/webhook')) {
+    // body-parser types `req` as http.IncomingMessage, which has no originalUrl.
+    const originalUrl = (req as express.Request).originalUrl ?? '';
+    if (originalUrl.startsWith('/api/meta/webhook') || originalUrl.startsWith('/api/whatsapp/webhook') || originalUrl.startsWith('/api/instagram/webhook')) {
       (req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
     }
   } }));
@@ -53,13 +55,17 @@ export function createApp() {
   app.get('/api/health', readiness);
   app.use('/api/auth', authRoutes);
   app.use('/api', catalogRoutes);
-  app.use('/api', commerceRoutes);
-  app.use('/api', deliveryRoutes);
+  // Public / per-route-auth routers MUST be registered before the routers
+  // below that enforce auth at router level (router.use(requireAuth)), otherwise
+  // their public endpoints — design settings, Meta/WhatsApp/Instagram webhooks —
+  // are rejected with 401 before ever reaching their handler.
   app.use('/api', metaRoutes);
   app.use('/api', whatsappRoutes);
   app.use('/api', instagramRoutes);
-  app.use('/api', mediaRoutes);
   app.use('/api', designRoutes);
+  app.use('/api', commerceRoutes);
+  app.use('/api', deliveryRoutes);
+  app.use('/api', mediaRoutes);
   app.use('/api', assistantRoutes);
   app.use('/api', socialRoutes);
   app.use('/api', marketingRoutes);

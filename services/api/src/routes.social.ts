@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { pool } from './db';
 import { requireAuth, requireAdmin } from './auth';
@@ -25,7 +26,7 @@ router.patch('/admin/social/conversations/:id/assignment', requireAuth, requireA
   const id = uuid.safeParse(req.params.id);
   const body = z.object({ assignedToUserId: uuid.nullable() }).safeParse(req.body);
   if (!id.success || !body.success) return res.status(400).json({ success: false, message: 'بيانات التعيين غير صحيحة.' });
-  let client: Awaited<ReturnType<typeof pool.connect>> | null = null;
+  let client: PoolClient | null = null;
   try {
     client = await pool.connect();
     await client.query('BEGIN');

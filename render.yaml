@@ -1,0 +1,65 @@
+# LUNZERA — Render Blueprint (Free tier)
+#
+# Free-tier architecture (Render gives each workspace 750 free instance hours
+# per calendar month, shared across ALL free web services):
+#   * lunzera-api   -> Web Service (Free) : the only instance that consumes hours.
+#   * lunzera-admin -> Static Site        : 0 instance hours (CDN served).
+#
+# Neon PostgreSQL is created outside Render (free plan) and connected through
+# the DATABASE_URL environment variable below (sync: false = set it by hand).
+
+services:
+  - type: web
+    name: lunzera-api
+    runtime: node
+    plan: free
+    region: frankfurt
+    rootDir: services/api
+    buildCommand: npm install && npm run build
+    startCommand: node dist/server.js
+    healthCheckPath: /api/ready
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Render injects PORT itself; the API reads it automatically.
+      - key: DATABASE_URL
+        sync: false          # paste the Neon pooled connection string
+      - key: JWT_SECRET
+        generateValue: true  # >= 32 chars, generated once and persisted
+      - key: CORS_ORIGIN
+        sync: false          # e.g. https://lunzera-admin.onrender.com
+      # Neon terminates TLS with a certificate chain some Node builds cannot
+      # verify against the default CA bundle. Set to "true" if you prefer
+      # full certificate verification.
+      - key: PG_SSL_REJECT_UNAUTHORIZED
+        value: "false"
+      # Optional integrations — leave empty for now.
+      - key: OPENAI_API_KEY
+        value: ""
+      - key: OPENAI_MODEL
+        value: ""
+      - key: META_VERIFY_TOKEN
+        value: ""
+      - key: WA_VERIFY_TOKEN
+        value: ""
+      - key: INSTAGRAM_VERIFY_TOKEN
+        value: ""
+
+  - type: static
+    name: lunzera-admin
+    runtime: static
+    region: frankfurt
+    rootDir: apps/admin_web
+    buildCommand: npm install && npm run build
+    staticPublishPath: out
+    autoDeploy: true
+    envVars:
+      # All three names are read by different pages of the panel today.
+      # They must all point at the API base URL (including the /api suffix).
+      - key: NEXT_PUBLIC_LUNZERA_API_URL
+        sync: false          # e.g. https://lunzera-api.onrender.com/api
+      - key: NEXT_PUBLIC_API_URL
+        sync: false
+      - key: NEXT_PUBLIC_API_BASE_URL
+        sync: false

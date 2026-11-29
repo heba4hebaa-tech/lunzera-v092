@@ -858,7 +858,7 @@ class _OrderNotificationsInboxPageState extends State<OrderNotificationsInboxPag
         if (unreadCount > 0) Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5), decoration: BoxDecoration(color: const Color(0xFFC21868), borderRadius: BorderRadius.circular(20)), child: Text('$unreadCount غير مقروء', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
         FilterChip(label: const Text('غير مقروء فقط'), selected: _unreadOnly, onSelected: (v) => setState(() => _unreadOnly = v)),
       ])),
-      SizedBox(height: 44, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: _categoryLabels.entries.map((entry) => Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: ChoiceChip(label: Text(entry.value), selected: _categoryFilter == entry.key, onSelected: (_) => setState(() => _categoryFilter = entry.key))).toList())),
+      SizedBox(height: 44, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: _categoryLabels.entries.map((entry) => Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: ChoiceChip(label: Text(entry.value), selected: _categoryFilter == entry.key, onSelected: (_) => setState(() => _categoryFilter = entry.key)))).toList())),
       Expanded(child: visibleItems.isEmpty ? Center(child: Text(_unreadOnly ? 'لا توجد تنبيهات غير مقروءة.' : 'لا توجد إشعارات بعد.')) : RefreshIndicator(onRefresh: loadInbox, child: ListView.builder(
         padding: const EdgeInsets.all(12), itemCount: visibleItems.length,
         itemBuilder: (context, index) {
@@ -943,6 +943,7 @@ class OrderDetailsPage extends StatefulWidget {
 }
 
 class _OrderDetailsPageState extends State<OrderDetailsPage> {
+  static const _deliveryStatuses = {'out_for_delivery', 'shipped', 'ready_for_delivery', 'delivered', 'failed_delivery'};
   Map<String, dynamic>? order;
   List<Map<String,dynamic>> timeline = [];
   String? timelineError;
@@ -1442,7 +1443,7 @@ class _OrderDetailsPageState extends State<OrderDetailsPage> {
           if ((order?['couponCode'] ?? '').toString().isNotEmpty) ListTile(title: const Text('كود الخصم'), subtitle: Text(order!['couponCode'].toString())),
           if ((order?['notes'] ?? '').toString().isNotEmpty) ListTile(title: const Text('ملاحظات العميل'), subtitle: Text(order!['notes'].toString())),
         ]))),
-  ));
+  );
 }
 
 
@@ -2092,7 +2093,7 @@ class _CourierTrackingMapState extends State<_CourierTrackingMap> with SingleTic
         ],
       ),
       Positioned(top: 8, right: 8, child: Material(elevation: 3, borderRadius: BorderRadius.circular(8), color: Colors.white, child: IconButton(tooltip: _followCourier ? 'إيقاف متابعة المندوب' : 'متابعة المندوب', icon: Icon(_followCourier ? Icons.gps_fixed : Icons.gps_not_fixed, color: _followCourier ? const Color(0xFFC21868) : Colors.black54), onPressed: markerPoint == null ? null : () { setState(() { _followCourier = !_followCourier; if (_followCourier && _mapReady) _mapController.move(markerPoint, _trackingZoom); }); }))),
-      ]))) else Container(height: 150, width: double.infinity, alignment: Alignment.center, decoration: BoxDecoration(color: Colors.black.withValues(alpha: .04), borderRadius: BorderRadius.circular(10)), child: const Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.location_searching_outlined, size: 36, color: Colors.grey), SizedBox(height: 8), Text('لا توجد إحداثيات صالحة لعرضها الآن', textAlign: TextAlign.center)])),
+      ])) else Container(height: 150, width: double.infinity, alignment: Alignment.center, decoration: BoxDecoration(color: Colors.black.withValues(alpha: .04), borderRadius: BorderRadius.circular(10)), child: const Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.location_searching_outlined, size: 36, color: Colors.grey), SizedBox(height: 8), Text('لا توجد إحداثيات صالحة لعرضها الآن', textAlign: TextAlign.center)])),
       const SizedBox(height: 10),
       Row(children: [Icon(point == null ? Icons.location_off : (fresh ? Icons.location_on : Icons.location_on_outlined), color: point == null ? Colors.grey : (fresh ? const Color(0xFFC21868) : Colors.orange)), const SizedBox(width: 6), Expanded(child: Text(point == null ? 'الموقع غير متاح' : (fresh ? 'الموقع حديث' : 'الموقع قديم — لا تعتمد عليه كمسار مباشر'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)))]),
       if (point != null) Text('حالة تحديث GPS: $_gpsUpdateStatus', style: TextStyle(fontSize: 12, color: _duplicateFixCount >= 3 || _gpsWasUnusable ? Colors.orange.shade800 : Colors.black54)),

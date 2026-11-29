@@ -45,6 +45,9 @@ class TrackingRetryPolicy {
       return Duration(seconds: remaining.clamp(1, maxDelay.inSeconds) as int);
     } on FormatException {
       return null;
+    } on HttpException {
+      // HttpDate.parse throws HttpException (not FormatException) on bad input.
+      return null;
     }
   }
 

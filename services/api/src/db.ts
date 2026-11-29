@@ -6,7 +6,12 @@ export const pool = new Pool({
   max: 10,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 5_000,
-  ssl: config.nodeEnv === 'production' ? { rejectUnauthorized: true } : undefined
+  // Neon and most managed Postgres require TLS in production.
+  // PG_SSL_REJECT_UNAUTHORIZED=false is available for providers whose chain
+  // is not verifiable against the default Node CA bundle.
+  ssl: config.nodeEnv === 'production'
+    ? { rejectUnauthorized: process.env.PG_SSL_REJECT_UNAUTHORIZED !== 'false' }
+    : undefined
 });
 
 pool.on('error', (error) => {

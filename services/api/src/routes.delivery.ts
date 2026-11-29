@@ -128,7 +128,8 @@ router.get('/orders/:orderId/tracking',async(req,res,next)=>{
     if(o.courier_id){const loc=await pool.query(`SELECT latitude,longitude,heading,speed_mps,accuracy_m,recorded_at FROM courier_location_updates WHERE courier_id=$1`,[o.courier_id]);if(loc.rowCount){const l=loc.rows[0];const recordedAt=new Date(l.recorded_at);const ageSeconds=Math.max(0,Math.floor((Date.now()-recordedAt.getTime())/1000));location={latitude:Number(l.latitude),longitude:Number(l.longitude),heading:l.heading==null?null:Number(l.heading),speedMps:l.speed_mps==null?null:Number(l.speed_mps),accuracyM:l.accuracy_m==null?null:Number(l.accuracy_m),recordedAt:l.recorded_at,ageSeconds,isFresh:ageSeconds<=60,availability:ageSeconds<=60?'live':'stale'};}}
     const events=await pool.query(`SELECT event_type,note,created_at FROM delivery_events WHERE order_id=$1 ORDER BY created_at`,[id.data]);
     const statusEvents=await pool.query(`SELECT from_status,to_status,note,created_at FROM order_status_events WHERE order_id=$1 ORDER BY created_at ASC`,[id.data]);
-    const timeline=[
+    type TimelineEvent = { type: string; fromStatus?: unknown; toStatus?: unknown; note: unknown; createdAt: unknown };
+    const timeline: TimelineEvent[] = [
       ...statusEvents.rows.map(e=>({type:'status',fromStatus:e.from_status,toStatus:e.to_status,note:e.note,createdAt:e.created_at})),
       ...events.rows.filter(e=>['assigned','accepted'].includes(e.event_type)).map(e=>({type:e.event_type,note:e.note,createdAt:e.created_at}))
     ].sort((a,b)=>new Date(a.createdAt as any).getTime()-new Date(b.createdAt as any).getTime());

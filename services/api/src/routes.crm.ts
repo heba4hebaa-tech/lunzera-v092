@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { createHash } from 'node:crypto';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { pool } from './db';
 import { requireAuth, requireAdmin } from './auth';
@@ -80,7 +81,7 @@ router.post('/admin/crm/customers/:id/loyalty/adjust',async(req,res,next)=>{
   return res.status(400).json({success:false,message:'أرسل مفتاح تكرار صالحاً في ترويسة X-Idempotency-Key.'});
  }
  const fingerprint=createHash('sha256').update(JSON.stringify({points:p.data.points,reason:p.data.reason})).digest('hex');
- let client: Awaited<ReturnType<typeof pool.connect>> | undefined;
+ let client: PoolClient | undefined;
  try{
   client=await pool.connect();
   await client.query('BEGIN');
