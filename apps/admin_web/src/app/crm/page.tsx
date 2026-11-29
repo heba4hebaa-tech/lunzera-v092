@@ -1,10 +1,13 @@
 "use client";
 import {useCallback,useEffect,useState} from "react";
+import { useAdminToken } from "../admin-token";
+import { AdminSessionNotice } from "../admin-session";
+import { ADMIN_API_URL } from "../admin-api";
 const gold="#d5ad63",panel:any={background:"#1c1a17",border:"1px solid #65502f",borderRadius:14,padding:16,marginTop:14},field:any={background:"#121212",color:"#f5ead4",border:"1px solid #65502f",borderRadius:8,padding:10,margin:5,maxWidth:"100%"};
 const btn=(on=false):any=>({background:on?gold:"#29241c",color:on?"#17130c":"#f5ead4",border:"1px solid #80653a",padding:"9px 13px",borderRadius:8,cursor:"pointer",margin:3});
 export default function CRMPage(){
- const [token,setToken]=useState(""),[customers,setCustomers]=useState<any[]>([]),[tags,setTags]=useState<any[]>([]),[selected,setSelected]=useState<any>(null),[q,setQ]=useState(""),[notice,setNotice]=useState(""),[note,setNote]=useState(""),[task,setTask]=useState(""),[tagName,setTagName]=useState(""),[points,setPoints]=useState(""),[reason,setReason]=useState("");
- const api=useCallback(async(path:string,options:any={})=>{const r=await fetch(`${process.env.NEXT_PUBLIC_API_URL||"http://localhost:4000/api"}${path}`,{...options,headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`,...options.headers}});const d=await r.json();if(!r.ok)throw new Error(d.message||"تعذر تنفيذ الطلب");return d},[token]);
+ const [token]=useAdminToken();const [customers,setCustomers]=useState<any[]>([]),[tags,setTags]=useState<any[]>([]),[selected,setSelected]=useState<any>(null),[q,setQ]=useState(""),[notice,setNotice]=useState(""),[note,setNote]=useState(""),[task,setTask]=useState(""),[tagName,setTagName]=useState(""),[points,setPoints]=useState(""),[reason,setReason]=useState("");
+ const api=useCallback(async(path:string,options:any={})=>{const r=await fetch(`${ADMIN_API_URL}${path}`,{...options,headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`,...options.headers}});const d=await r.json();if(!r.ok)throw new Error(d.message||"تعذر تنفيذ الطلب");return d},[token]);
  const load=useCallback(async()=>{if(!token)return;try{const [c,t]=await Promise.all([api(`/admin/crm/customers?q=${encodeURIComponent(q)}`),api("/admin/crm/tags")]);setCustomers(c.customers||[]);setTags(t.tags||[]);setNotice("تم تحديث بيانات CRM")}catch(e){setNotice(e instanceof Error?e.message:"حدث خطأ")}},[api,token,q]);
  useEffect(()=>{if(token)load()},[token,load]);
  async function openCustomer(id:string){try{setSelected(await api(`/admin/crm/customers/${id}`))}catch(e){setNotice(e instanceof Error?e.message:"تعذر فتح العميل")}}
@@ -12,7 +15,7 @@ export default function CRMPage(){
  async function createTag(e:any){e.preventDefault();await action("/admin/crm/tags",{name:tagName,color:"#D5AD63"});setTagName("")}
  return <main dir="rtl" style={{minHeight:"100vh",background:"#101010",color:"#f5ead4",padding:26,fontFamily:"Arial"}}>
  <a href="/" style={{color:gold}}>← لوحة الإدارة</a><h1 style={{marginTop:20}}>إدارة علاقات العملاء CRM</h1><p style={{color:"#b9aa91"}}>ملفات العملاء، سجل المشتريات، التصنيفات، المتابعة وبرنامج الولاء.</p>
- <label>رمز دخول الإدارة <input type="password" value={token} onChange={e=>setToken(e.target.value)} placeholder="JWT" style={field}/></label>
+ <AdminSessionNotice token={token} style={{color:"#e6c37d"}}/>
  {notice&&<p style={{color:"#e6c37d"}}>{notice}</p>}
  <section style={panel}><h2>تصنيفات العملاء</h2><form onSubmit={createTag}><input value={tagName} onChange={e=>setTagName(e.target.value)} placeholder="اسم التصنيف الجديد" style={field}/><button style={btn(true)}>إضافة تصنيف</button></form><div>{tags.map(t=><span key={t.id} style={{display:"inline-block",border:`1px solid ${t.color}`,borderRadius:20,padding:"5px 10px",margin:4}}>{t.name} · {t.customerCount}</span>)}</div></section>
  <div style={{display:"grid",gridTemplateColumns:"minmax(280px,1fr) minmax(320px,1.5fr)",gap:14,alignItems:"start"}}>

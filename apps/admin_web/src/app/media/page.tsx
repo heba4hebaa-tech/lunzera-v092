@@ -1,15 +1,16 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-
-const API = process.env.NEXT_PUBLIC_LUNZERA_API_URL || "http://localhost:4000/api";
+import { useAdminToken } from "../admin-token";
+import { AdminSessionNotice } from "../admin-session";
+import { ADMIN_API_URL as API } from "../admin-api";
 type MediaItem = { key: string; sizeBytes: number; lastModified: string | null; publicUrl: string };
 type UploadResult = { publicUrl: string; key: string };
 
 export default function MediaLibraryPage() {
-  const [token, setToken] = useState("");
+  const [token] = useAdminToken();
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("أدخل رمز الإدارة لعرض المكتبة وإدارة الصور.");
+  const [notice, setNotice] = useState("");
   const [uploaded, setUploaded] = useState<UploadResult | null>(null);
   const [items, setItems] = useState<MediaItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -31,7 +32,7 @@ export default function MediaLibraryPage() {
   useEffect(() => { if (token) void loadMedia(); }, [token, loadMedia]);
 
   async function upload() {
-    if (!file || !token) { setNotice("أدخل رمز الإدارة واختر صورة أولاً."); return; }
+    if (!file || !token) { setNotice("اختر صورة أولاً."); return; }
     setBusy(true); setNotice("جارٍ تجهيز رابط رفع آمن..."); setUploaded(null);
     try {
       const signed = await fetch(`${API}/admin/media/presign`, {
@@ -71,8 +72,7 @@ export default function MediaLibraryPage() {
     <section style={{ maxWidth: 1100, margin: "0 auto", background: "white", border: "1px solid #f3d7e4", borderRadius: 20, padding: 22 }}>
       <h1 style={{ marginTop: 0 }}>مكتبة الصور السحابية</h1>
       <p style={{ color: "#806b79" }}>إدارة صور المنتجات المخزنة في S3 أو Cloudflare R2. الصيغ المدعومة JPEG وPNG وWebP وAVIF، والحد الأقصى المعلن 8 ميغابايت.</p>
-      <label style={{ display: "block", fontWeight: 700, margin: "18px 0 8px" }}>رمز دخول الإدارة (JWT)</label>
-      <input type="password" value={token} onChange={e => setToken(e.target.value)} placeholder="الصق رمز الإدارة" style={{ width: "100%", boxSizing: "border-box", padding: 13, border: "1px solid #e9c7d8", borderRadius: 11 }} />
+      <AdminSessionNotice token={token} style={{ color: "#806b79" }} />
       <label style={{ display: "block", fontWeight: 700, margin: "18px 0 8px" }}>اختر صورة جديدة</label>
       <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={e => setFile(e.target.files?.[0] || null)} />
       {file && <p style={{ color: "#806b79" }}>{file.name} · {(file.size / 1024 / 1024).toFixed(2)} MB</p>}
@@ -89,7 +89,7 @@ export default function MediaLibraryPage() {
         </div>
       </div>}
       <h2 style={{ marginTop: 28 }}>الصور المخزنة ({items.length})</h2>
-      {!items.length && <p style={{ color: "#806b79" }}>لا توجد صور معروضة. أدخل رمز الإدارة وتأكد من إعداد التخزين.</p>}
+      {!items.length && <p style={{ color: "#806b79" }}>لا توجد صور معروضة. تحقق من إعداد التخزين.</p>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(190px,1fr))", gap: 14 }}>
         {items.map(item => <article key={item.key} style={{ border: "1px solid #f3d7e4", borderRadius: 14, padding: 10, minWidth: 0 }}>
           <img src={item.publicUrl} alt="وسيط LUNZERA" loading="lazy" style={{ width: "100%", height: 145, objectFit: "contain", background: "#fff7fb", borderRadius: 9 }} />

@@ -1,10 +1,12 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
+import { useAdminToken } from '../admin-token';
+import { AdminSessionNotice } from '../admin-session';
+import { ADMIN_API_URL as API } from '../admin-api';
 
 type Scope='global'|'customer'|'admin'|'courier'|'web';
 type Theme={template:'gold_luxe'|'dark_modern'|'ivory_editorial'|'emerald_luxe'|'custom';colors:{primary:string;secondary:string;background:string;text:string};customTemplates:{id:string;name:string;template:Theme['template'];colors:Theme['colors']}[]};
-const API=process.env.NEXT_PUBLIC_LUNZERA_API_URL||'http://localhost:4000/api';
 const defaults:Theme={template:'gold_luxe',colors:{primary:'#D4AF37',secondary:'#8B45C5',background:'#0F0F14',text:'#F8F8F8'},customTemplates:[]};
 const templates:{id:Theme['template'];name:string;colors:Theme['colors']}[]=[
  {id:'gold_luxe',name:'A — Gold Luxe',colors:defaults.colors},
@@ -14,7 +16,7 @@ const templates:{id:Theme['template'];name:string;colors:Theme['colors']}[]=[
 ];
 const scopes:{id:Scope;name:string}[]=[{id:'global',name:'الهوية العامة'},{id:'customer',name:'تطبيق العميل'},{id:'admin',name:'تطبيق الإدارة'},{id:'courier',name:'تطبيق المندوب'},{id:'web',name:'لوحة الويب'}];
 export default function AppearancePage(){
- const [token,setToken]=useState('');const [scope,setScope]=useState<Scope>('global');const [previewTarget,setPreviewTarget]=useState<Exclude<Scope,'global'>>('customer');const [theme,setTheme]=useState<Theme>(defaults);const [drafts,setDrafts]=useState<Record<string,Theme>>({});const [notice,setNotice]=useState('');const [error,setError]=useState('');const [busy,setBusy]=useState(false);const [templateName,setTemplateName]=useState('');
+ const [token]=useAdminToken();const [scope,setScope]=useState<Scope>('global');const [previewTarget,setPreviewTarget]=useState<Exclude<Scope,'global'>>('customer');const [theme,setTheme]=useState<Theme>(defaults);const [drafts,setDrafts]=useState<Record<string,Theme>>({});const [notice,setNotice]=useState('');const [error,setError]=useState('');const [busy,setBusy]=useState(false);const [templateName,setTemplateName]=useState('');
  const request=useCallback(async(path:string,init:RequestInit={})=>{const r=await fetch(`${API}${path}`,{...init,headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`,...init.headers}});const d=await r.json();if(!r.ok)throw new Error(d.message||'تعذر تنفيذ العملية');return d;},[token]);
  async function load(){try{setBusy(true);const d=await request('/admin/design-settings');const map:Record<string,Theme>={};for(const x of d.settings||[])map[x.scope]=x.draft;setDrafts(map);setTheme(map[scope]||defaults);setError('');}catch(e){setError(e instanceof Error?e.message:'تعذر تحميل الإعدادات');}finally{setBusy(false);}}
  useEffect(()=>{if(token)load();},[token]);
@@ -26,7 +28,7 @@ export default function AppearancePage(){
  function saveCustom(){if(!templateName.trim())return;const item={id:`custom-${Date.now()}`,name:templateName.trim(),template:theme.template,colors:{...theme.colors}};setTheme(v=>({...v,template:'custom',customTemplates:[...v.customTemplates,item]}));setTemplateName('');}
  return <main dir="rtl" style={{minHeight:'100vh',background:'#0d0d12',color:'#f8f5ee',padding:24,fontFamily:'Arial,sans-serif'}}><div style={{maxWidth:1440,margin:'auto'}}>
   <header style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:16,flexWrap:'wrap',marginBottom:24}}><div><div style={{color:'#d4af37',letterSpacing:3}}>LUNZERA / APPEARANCE</div><h1 style={{margin:'8px 0'}}>إعدادات التصميم والمظهر</h1><p style={{color:'#aaa'}}>معاينة خاصة، حفظ مسودة، ثم نشر بموافقة المدير</p></div><a href="/" style={{color:'#e5c477'}}>العودة للوحة الإدارة ←</a></header>
-  {!token?<section style={panel}><h2>دخول إعدادات التصميم</h2><p style={{color:'#aaa'}}>أدخل رمز JWT لحساب مدير أو موظف مخوّل.</p><input value={token} onChange={e=>setToken(e.target.value)} type="password" placeholder="رمز الدخول JWT" style={input}/></section>:<>
+  {!token?<section style={panel}><AdminSessionNotice token={token} style={{color:'#aaa'}}/></section>:<>
   <section style={{...panel,marginBottom:16}}><h3>نطاق التطبيق</h3><div style={{display:'flex',gap:8,flexWrap:'wrap'}}>{scopes.map(s=><button key={s.id} onClick={()=>selectScope(s.id)} style={scope===s.id?activeButton:button}>{s.name}</button>)}</div></section>
   <div style={{display:'grid',gridTemplateColumns:'minmax(0,1.3fr) minmax(300px,.7fr)',gap:16}}>
    <section style={panel}><h2>القوالب الجاهزة</h2><div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(145px,1fr))',gap:10}}>{templates.map(t=><button key={t.id} onClick={()=>chooseTemplate(t)} style={{...button,textAlign:'right',background:t.colors.background,color:t.colors.text,border:`2px solid ${theme.template===t.id?t.colors.primary:'#39343a'}`,padding:14}}><div style={{height:42,borderRadius:8,background:`linear-gradient(120deg,${t.colors.primary},${t.colors.secondary})`,marginBottom:10}}/><b>{t.name}</b></button>)}</div>

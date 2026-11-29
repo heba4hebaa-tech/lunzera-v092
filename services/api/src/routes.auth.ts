@@ -3,7 +3,7 @@ import rateLimit from 'express-rate-limit';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { pool } from './db';
-import { requireAuth, signAccessToken } from './auth';
+import { requireAuth, requireAdmin, signAccessToken } from './auth';
 
 const router = Router();
 const createAuthLimiter = (limit: number) => rateLimit({
@@ -17,6 +17,7 @@ const createAuthLimiter = (limit: number) => rateLimit({
 // Keep registration traffic separate so it cannot consume the login allowance (and vice versa).
 const registerLimiter = createAuthLimiter(5);
 const loginLimiter = createAuthLimiter(12);
+const accountUpdateLimiter = createAuthLimiter(5);
 
 const registerSchema = z.object({
   fullName: z.string().trim().min(2).max(160),
@@ -30,6 +31,14 @@ const registerSchema = z.object({
 const loginSchema = z.object({
   identifier: z.string().trim().min(3).max(254),
   password: z.string().min(1).max(72)
+});
+
+const accountUpdateSchema = z.object({
+  currentPassword: z.string().min(1).max(72),
+  email: z.string().trim().email().max(254).optional(),
+  password: z.string().min(10).max(72).optional()
+}).refine((value) => value.email !== undefined || value.password !== undefined, {
+  message: 'أدخل البريد الجديد أو كلمة المرور الجديدة.'
 });
 
 router.post('/register', registerLimiter, async (req, res, next) => {
@@ -92,6 +101,57 @@ router.get('/me', requireAuth, async (req, res, next) => {
       id: row.id, fullName: row.full_name, phone: row.phone, email: row.email, userType: row.user_type
     }});
   } catch (error) { return next(error); }
+});
+
+router.patch('/me', accountUpdateLimiter, requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const parsed = accountUpdateSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ success: false, message: 'بيانات تحديث الحساب غير صحيحة.' });
+
+    const account = await pool.query(
+      `SELECT id, full_name, phone, email, password_hash, user_type, is_active
+       FROM users WHERE id = $1 LIMIT 1`, [req.authUser!.id]
+    );
+    const row = account.rows[0];
+    if (!row || !row.is_active || !row.password_hash) {
+      return res.status(401).json({ success: false, message: 'الحساب غير متاح.' });
+    }
+    if (!(await bcrypt.compare(parsed.data.currentPassword, row.password_hash))) {
+      return res.status(401).json({ success: false, message: 'كلمة المرور الحالية غير صحيحة.' });
+    }
+
+    const email = parsed.data.email?.toLowerCase();
+    const passwordHash = parsed.data.password
+      ? await bcrypt.hash(parsed.data.password, 12)
+      : null;
+    const updated = await pool.query(
+      `UPDATE users
+       SET email = COALESCE($2, email),
+           password_hash = COALESCE($3, password_hash),
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING id, full_name, phone, email, user_type`,
+      [row.id, email, passwordHash]
+    );
+    const user = updated.rows[0];
+    const token = signAccessToken({ id: user.id, userType: user.user_type });
+    return res.json({
+      success: true,
+      token,
+      user: {
+        id: user.id,
+        fullName: user.full_name,
+        phone: user.phone,
+        email: user.email,
+        userType: user.user_type
+      }
+    });
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === '23505') {
+      return res.status(409).json({ success: false, message: 'هذا البريد مستخدم بالفعل.' });
+    }
+    return next(error);
+  }
 });
 
 export default router;

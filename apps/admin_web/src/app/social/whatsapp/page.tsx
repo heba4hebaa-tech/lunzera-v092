@@ -1,19 +1,21 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { useAdminToken } from "../../admin-token";
+import { AdminSessionNotice } from "../../admin-session";
+import { ADMIN_API_URL as API } from "../../admin-api";
 
 type Conversation = { id:string; participantId:string; participantName:string; status:string; lastMessage?:string; lastMessageAt?:string; unreadCount:number };
 type Message = { id:string; direction:"inbound"|"outbound"; text?:string; status:string; createdAt:string };
-const API = process.env.NEXT_PUBLIC_LUNZERA_API_URL || "http://localhost:4000/api";
 
 export default function SocialInboxPage(){
-  const [token,setToken]=useState("");
+  const [token]=useAdminToken();
   const [connected,setConnected]=useState<boolean|null>(null);
   const [conversations,setConversations]=useState<Conversation[]>([]);
   const [selected,setSelected]=useState<Conversation|null>(null);
   const [messages,setMessages]=useState<Message[]>([]);
   const [draft,setDraft]=useState("");
   const [search,setSearch]=useState("");
-  const [notice,setNotice]=useState("أدخل رمز دخول الإدارة لعرض صندوق WhatsApp.");
+  const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
 
   const headers={Authorization:`Bearer ${token}`};
@@ -73,9 +75,8 @@ export default function SocialInboxPage(){
       </div>
     </header>
     <section style={{background:"white",padding:16,border:"1px solid #f3d7e4",borderRadius:18,marginBottom:16}}>
-      <label style={{display:"block",fontWeight:700,marginBottom:8}}>رمز دخول الإدارة (JWT)</label>
       <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-        <input value={token} onChange={e=>setToken(e.target.value)} type="password" placeholder="الصق رمز الإدارة هنا" style={{flex:1,minWidth:240,padding:12,border:"1px solid #e9c7d8",borderRadius:10}}/>
+        <AdminSessionNotice token={token} style={{color:"#806b79",margin:"0 auto 0 0"}}/>
         <button onClick={loadConversations} disabled={!token||busy} style={{background:"#c21868",color:"white",border:0,borderRadius:10,padding:"0 20px",fontWeight:700}}>تحديث الصندوق</button>
       </div>
       <p style={{color:"#866d7d",fontSize:13,marginBottom:0}}>{notice}</p>

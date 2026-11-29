@@ -1,6 +1,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Server } from 'node:http';
+import bcrypt from 'bcryptjs';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const enabled = Boolean(databaseUrl);
@@ -9,6 +10,8 @@ let baseUrl = '';
 let pool: typeof import('../src/db').pool;
 let signAccessToken: typeof import('../src/auth').signAccessToken;
 let adminId = '';
+const adminPassword = 'Integration-password-123!';
+let adminEmail = '';
 let customerA = '';
 let customerB = '';
 let orderId = '';
@@ -37,7 +40,9 @@ before(async () => {
   const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const a = await pool.query(`INSERT INTO users(full_name,email,user_type) VALUES($1,$2,'customer') RETURNING id`, [`Integration A ${suffix}`, `integration-a-${suffix}@example.test`]);
   const b = await pool.query(`INSERT INTO users(full_name,email,user_type) VALUES($1,$2,'customer') RETURNING id`, [`Integration B ${suffix}`, `integration-b-${suffix}@example.test`]);
-  const admin = await pool.query(`INSERT INTO users(full_name,email,user_type) VALUES($1,$2,'admin') RETURNING id`, [`Integration Admin ${suffix}`, `integration-admin-${suffix}@example.test`]);
+  adminEmail = `integration-admin-${suffix}@example.test`;
+  const passwordHash = await bcrypt.hash(adminPassword, 4);
+  const admin = await pool.query(`INSERT INTO users(full_name,email,password_hash,user_type) VALUES($1,$2,$3,'admin') RETURNING id`, [`Integration Admin ${suffix}`, adminEmail, passwordHash]);
   adminId = admin.rows[0].id;
   customerA = a.rows[0].id;
   customerB = b.rows[0].id;
@@ -64,6 +69,41 @@ test('protected customer endpoints reject missing bearer token', { skip: !enable
   assert.equal(response.status, 401);
   const body = await response.json() as { success: boolean };
   assert.equal(body.success, false);
+});
+
+test('admin can update login email and password after confirming the current password', { skip: !enabled }, async () => {
+  const token = signAccessToken({ id: adminId, userType: 'admin' });
+  const denied = await fetch(`${baseUrl}/api/auth/me`, {
+    method: 'PATCH',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ currentPassword: 'wrong-current-password', email: 'changed@example.test' })
+  });
+  assert.equal(denied.status, 401);
+
+  const newEmail = adminEmail.replace('@', '-changed@');
+  const newPassword = 'Integration-new-password-456!';
+  const changed = await fetch(`${baseUrl}/api/auth/me`, {
+    method: 'PATCH',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ currentPassword: adminPassword, email: newEmail, password: newPassword })
+  });
+  assert.equal(changed.status, 200);
+  const changedBody = await changed.json() as { token: string; user: { email: string } };
+  assert.equal(changedBody.user.email, newEmail);
+
+  const oldLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ identifier: adminEmail, password: adminPassword })
+  });
+  assert.equal(oldLogin.status, 401);
+
+  const newLogin = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ identifier: newEmail, password: newPassword })
+  });
+  assert.equal(newLogin.status, 200);
 });
 
 test('customer cannot read another customer order details', { skip: !enabled }, async () => {
