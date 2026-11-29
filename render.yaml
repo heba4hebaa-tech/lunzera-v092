@@ -18,7 +18,6 @@ services:
     buildCommand: npm install && npm run build
     startCommand: node dist/server.js
     healthCheckPath: /api/ready
-    autoDeploy: true
     envVars:
       - key: NODE_ENV
         value: production
@@ -46,14 +45,12 @@ services:
       - key: INSTAGRAM_VERIFY_TOKEN
         value: ""
 
-  - type: static
+  - type: web
     name: lunzera-admin
     runtime: static
-    region: frankfurt
     rootDir: apps/admin_web
     buildCommand: npm install && npm run build
     staticPublishPath: out
-    autoDeploy: true
     envVars:
       # All three names are read by different pages of the panel today.
       # They must all point at the API base URL (including the /api suffix).
