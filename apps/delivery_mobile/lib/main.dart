@@ -1,0 +1,144 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'lunzera_design_theme.dart';
+
+const apiBaseUrl = String.fromEnvironment('LUNZERA_API_URL', defaultValue: 'http://10.0.2.2:4000/api');
+const brand = Color(0xFFC21868);
+
+void main() => runApp(const LunzeraDeliveryApp());
+
+class LunzeraDeliveryApp extends StatefulWidget {
+  const LunzeraDeliveryApp({super.key});
+  @override State<LunzeraDeliveryApp> createState() => _LunzeraDeliveryAppState();
+}
+class _LunzeraDeliveryAppState extends State<LunzeraDeliveryApp> with WidgetsBindingObserver {
+  LunzeraDesignTheme design = LunzeraDesignTheme.gold;
+  Timer? _designRefreshTimer;
+  bool _designRequestInFlight = false;
+
+  @override void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadDesign();
+    // Pick up an administrator's published changes while the app is open.
+    _designRefreshTimer = Timer.periodic(const Duration(minutes: 1), (_) => _loadDesign());
+  }
+
+  @override void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _loadDesign();
+  }
+
+  Future<void> _loadDesign() async {
+    if (_designRequestInFlight) return;
+    _designRequestInFlight = true;
+    try {
+      final loaded = await LunzeraDesignTheme.load(apiBaseUrl: apiBaseUrl, scope: 'courier');
+      if (!mounted) return;
+      if (loaded.template != design.template || loaded.primary != design.primary || loaded.secondary != design.secondary || loaded.background != design.background || loaded.text != design.text) {
+        setState(() => design = loaded);
+      }
+    } finally {
+      _designRequestInFlight = false;
+    }
+  }
+
+  @override void dispose() {
+    _designRefreshTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+  @override Widget build(BuildContext context) => MaterialApp(
+    title: 'LUNZERA DELIVERY', debugShowCheckedModeBanner: false,
+    theme: design.toThemeData(),
+    home: const Directionality(textDirection: TextDirection.rtl, child: LoginPage()),
+  );
+}
+
+class Api {
+  static Future<Map<String,dynamic>> request(String path,{String method='GET',String? token,Map<String,dynamic>? body}) async {
+    final uri=Uri.parse('$apiBaseUrl$path');
+    final headers=<String,String>{'Content-Type':'application/json'};
+    if(token!=null) headers['Authorization']='Bearer $token';
+    final response=await (method=='POST'
+      ?http.post(uri,headers:headers,body:jsonEncode(body??{}))
+      :method=='PATCH'
+        ?http.patch(uri,headers:headers,body:jsonEncode(body??{}))
+        :http.get(uri,headers:headers)).timeout(const Duration(seconds:15));
+    final data=jsonDecode(response.body) as Map<String,dynamic>;
+    if(response.statusCode<200||response.statusCode>=300) throw Exception(data['message']??'حدث خطأ في الاتصال');
+    return data;
+  }
+}
+
+class LoginPage extends StatefulWidget { const LoginPage({super.key}); @override State<LoginPage> createState()=>_LoginPageState(); }
+class _LoginPageState extends State<LoginPage> {
+  final identifier=TextEditingController(),password=TextEditingController(); bool busy=false,hide=true; String? error;
+  Future<void> login() async {
+    setState(() { busy=true; error=null; });
+    try{
+      final data=await Api.request('/auth/login',method:'POST',body:{'identifier':identifier.text.trim(),'password':password.text});
+      if(data['user']?['userType']!='courier') throw Exception('هذا الحساب ليس حساب مندوب.');
+      if(!mounted)return;
+      Navigator.of(context).pushReplacement(MaterialPageRoute(builder:(_)=>CourierHome(token:data['token'].toString(),name:data['user']?['fullName']?.toString()??'مندوب')));
+    }catch(e){if(mounted)setState(()=>error=e.toString().replaceFirst('Exception: ',''));}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  @override void dispose(){identifier.dispose();password.dispose();super.dispose();}
+  @override Widget build(BuildContext context)=>Scaffold(body:SafeArea(child:Center(child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:420),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    const Icon(Icons.local_shipping_rounded,color:brand,size:68),const SizedBox(height:12),const Text('LUNZERA',textAlign:TextAlign.center,style:TextStyle(color:brand,fontSize:30,fontWeight:FontWeight.w900,letterSpacing:2)),const Text('بوابة المندوبين',textAlign:TextAlign.center,style:TextStyle(fontSize:17)),const SizedBox(height:32),
+    TextField(controller:identifier,decoration:const InputDecoration(labelText:'رقم الهاتف أو البريد الإلكتروني',prefixIcon:Icon(Icons.person_outline),border:OutlineInputBorder())),const SizedBox(height:14),
+    TextField(controller:password,obscureText:hide,decoration:InputDecoration(labelText:'كلمة المرور',prefixIcon:const Icon(Icons.lock_outline),suffixIcon:IconButton(onPressed:()=>setState(()=>hide=!hide),icon:Icon(hide?Icons.visibility:Icons.visibility_off)),border:const OutlineInputBorder())),
+    if(error!=null) Padding(padding:const EdgeInsets.only(top:12),child:Text(error!,style:const TextStyle(color:Colors.red))),const SizedBox(height:20),FilledButton(onPressed:busy?null:login,style:FilledButton.styleFrom(backgroundColor:brand,padding:const EdgeInsets.all(15)),child:busy?const SizedBox(height:20,width:20,child:CircularProgressIndicator(strokeWidth:2,color:Colors.white)):const Text('تسجيل الدخول')),
+    const SizedBox(height:16),const Text('يجب أن يكون الحساب مضافاً من لوحة الإدارة بنوع مندوب.',textAlign:TextAlign.center,style:TextStyle(color:Colors.black54,fontSize:12))
+  ]))))));
+}
+
+class CourierHome extends StatefulWidget { final String token,name; const CourierHome({super.key,required this.token,required this.name}); @override State<CourierHome> createState()=>_CourierHomeState(); }
+class _CourierHomeState extends State<CourierHome> {
+  List<Map<String,dynamic>> jobs=[]; bool loading=true; String? error; Timer? locationTimer;
+  @override void initState(){super.initState();loadJobs();}
+  @override void dispose(){locationTimer?.cancel();super.dispose();}
+  Future<void> loadJobs() async {setState(() { loading=true; error=null; });try{final d=await Api.request('/courier/jobs',token:widget.token);if(mounted)setState(()=>jobs=List<Map<String,dynamic>>.from(d['jobs']??[]));}catch(e){if(mounted)setState(()=>error=e.toString().replaceFirst('Exception: ',''));}finally{if(mounted)setState(()=>loading=false);}}
+  Future<void> accept(String orderId) async {try{await Api.request('/courier/jobs/$orderId/accept',method:'PATCH',token:widget.token);await loadJobs();}catch(e){_message(e.toString());}}
+  void _message(String m){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(m.replaceFirst('Exception: ',''))));}
+  Future<void> logout() async {locationTimer?.cancel();Navigator.of(context).pushAndRemoveUntil(MaterialPageRoute(builder:(_)=>const LoginPage()),(_)=>false);}
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('LUNZERA DELIVERY'),backgroundColor:brand,foregroundColor:Colors.white,actions:[IconButton(onPressed:loadJobs,icon:const Icon(Icons.refresh)),IconButton(onPressed:logout,icon:const Icon(Icons.logout))]),body:RefreshIndicator(onRefresh:loadJobs,child:ListView(padding:const EdgeInsets.all(16),children:[
+    Text('مرحباً ${widget.name}',style:const TextStyle(fontSize:22,fontWeight:FontWeight.bold)),const SizedBox(height:4),const Text('مهام التوصيل الخاصة بك',style:TextStyle(color:Colors.black54)),const SizedBox(height:16),
+    if(loading)const Center(child:Padding(padding:EdgeInsets.all(40),child:CircularProgressIndicator(color:brand))),
+    if(error!=null)Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(children:[Text(error!),TextButton(onPressed:loadJobs,child:const Text('إعادة المحاولة'))]))),
+    if(!loading&&error==null&&jobs.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(28),child:Column(children:[Icon(Icons.inbox_outlined,size:48,color:brand),SizedBox(height:8),Text('لا توجد مهام توصيل نشطة حالياً')]))),
+    ...jobs.map((j)=>JobCard(job:j,token:widget.token,onChanged:loadJobs,onMessage:_message)),
+  ])));
+}
+
+class JobCard extends StatelessWidget {
+  final Map<String,dynamic> job; final String token; final VoidCallback onChanged; final void Function(String) onMessage;
+  const JobCard({super.key,required this.job,required this.token,required this.onChanged,required this.onMessage});
+  @override Widget build(BuildContext context){
+    final address=Map<String,dynamic>.from(job['address']??{});final customer=Map<String,dynamic>.from(job['customer']??{});final status=job['assignmentStatus']?.toString()??'assigned';
+    return Card(margin:const EdgeInsets.only(bottom:14),elevation:1,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18)),child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text('طلب #${job['orderNumber']}',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:17)),Chip(label:Text(statusLabel(status)),backgroundColor:const Color(0xFFFCE7F3))]),
+      Text('العميل: ${customer['name']??'—'}'),if(customer['phone']!=null)Text('الهاتف: ${customer['phone']}'),const SizedBox(height:8),Text('العنوان: ${address['addressText']??'لم يتم تحديد العنوان'}'),Text('الإجمالي: ${(job['totalLyd'] as num? ?? 0).toStringAsFixed(3)} د.ل',style:const TextStyle(color:brand,fontWeight:FontWeight.bold)),const SizedBox(height:12),
+      if(status=='assigned')FilledButton(onPressed:()async{try{await Api.request('/courier/jobs/${job['orderId']}/accept',method:'PATCH',token:token);onChanged();}catch(e){onMessage(e.toString());}},style:FilledButton.styleFrom(backgroundColor:brand),child:const Text('قبول مهمة التوصيل')),
+      if(status!='assigned')Wrap(spacing:8,runSpacing:8,children:[OutlinedButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>DeliveryMapPage(job:job,token:token))),icon:const Icon(Icons.map_outlined),label:const Text('الخريطة والاتجاهات')),FilledButton(onPressed:()async{final next=status=='accepted'?'picked_up':status=='picked_up'?'out_for_delivery':'delivered';try{await Api.request('/courier/jobs/${job['orderId']}/status',method:'PATCH',token:token,body:{'status':next});onChanged();}catch(e){onMessage(e.toString());}},style:FilledButton.styleFrom(backgroundColor:brand),child:Text(status=='accepted'?'استلام الطلب من المتجر':status=='picked_up'?'بدء التوصيل':'تأكيد التسليم'))])
+    ])));
+  }
+}
+String statusLabel(String s)=>switch(s){'assigned'=>'بانتظار قبولك','accepted'=>'تم قبول المهمة','picked_up'=>'تم استلام الطلب','out_for_delivery'=>'في الطريق','delivered'=>'تم التسليم',_=>s};
+
+class DeliveryMapPage extends StatefulWidget {final Map<String,dynamic> job;final String token;const DeliveryMapPage({super.key,required this.job,required this.token});@override State<DeliveryMapPage> createState()=>_DeliveryMapPageState();}
+class _DeliveryMapPageState extends State<DeliveryMapPage>{LatLng? current;Timer? timer;bool sharing=false;String? error;
+  Map<String,dynamic> get address=>Map<String,dynamic>.from(widget.job['address']??{});
+  LatLng? get destination {final lat=address['latitude'],lng=address['longitude'];if(lat is num&&lng is num)return LatLng(lat.toDouble(),lng.toDouble());return null;}
+  @override void initState(){super.initState();_updateLocation();timer=Timer.periodic(const Duration(seconds:20),(_)=>_updateLocation());}
+  @override void dispose(){timer?.cancel();super.dispose();}
+  Future<void> _updateLocation() async {try{if(!await Geolocator.isLocationServiceEnabled())throw Exception('فعّل خدمة الموقع على الهاتف.');var permission=await Geolocator.checkPermission();if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever)throw Exception('يلزم السماح للتطبيق باستخدام الموقع أثناء المهمة.');final p=await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high));final pos=LatLng(p.latitude,p.longitude);if(mounted)setState(()=>current=pos);await Api.request('/courier/location',method:'POST',token:widget.token,body:{'latitude':p.latitude,'longitude':p.longitude,'heading':p.heading>=0?p.heading:null,'speedMps':p.speed,'accuracyM':p.accuracy});if(mounted)setState(()=>sharing=true);}catch(e){if(mounted)setState(()=>error=e.toString().replaceFirst('Exception: ',''));}}
+  Future<void> _directions() async {final d=destination;if(d==null){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('لا توجد إحداثيات للعنوان.')));return;}final origin=current;final uri=Uri.parse('https://www.google.com/maps/dir/?api=1&destination=${d.latitude},${d.longitude}${origin==null?'':'&origin=${origin.latitude},${origin.longitude}'}&travelmode=driving');if(!await launchUrl(uri,mode:LaunchMode.externalApplication)&&mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('تعذر فتح تطبيق الخرائط.')));}
+  @override Widget build(BuildContext context){final d=destination;final center=current??d??const LatLng(32.8872,13.1913);return Scaffold(appBar:AppBar(title:Text('طلب #${widget.job['orderNumber']}'),backgroundColor:brand,foregroundColor:Colors.white,actions:[IconButton(onPressed:_updateLocation,icon:const Icon(Icons.my_location))]),body:Column(children:[Expanded(child:d==null?Center(child:Padding(padding:const EdgeInsets.all(24),child:Text('عنوان العميل محفوظ كنص فقط ولا يحتوي على إحداثيات خريطة.\n${address['addressText']??''}',textAlign:TextAlign.center))):FlutterMap(options:MapOptions(initialCenter:center,initialZoom:14),children:[TileLayer(urlTemplate:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',userAgentPackageName:'com.lunzera.delivery'),RichAttributionWidget(attributions:[TextSourceAttribution('© OpenStreetMap contributors',onTap:()=>launchUrl(Uri.parse('https://www.openstreetmap.org/copyright')))]),MarkerLayer(markers:[Marker(point:d,width:48,height:48,child:const Icon(Icons.location_pin,color:Colors.red,size:44)),if(current!=null)Marker(point:current!,width:48,height:48,child:const Icon(Icons.delivery_dining,color:brand,size:42))])])),Container(width:double.infinity,padding:const EdgeInsets.all(16),decoration:const BoxDecoration(color:Colors.white,boxShadow:[BoxShadow(color:Color(0x11000000),blurRadius:8)]),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[Text('مشاركة الموقع: ${sharing?'نشطة أثناء المهمة':'بانتظار تحديد الموقع'}'),if(error!=null)Text(error!,style:const TextStyle(color:Colors.red,fontSize:12)),const SizedBox(height:10),FilledButton.icon(onPressed:_directions,style:FilledButton.styleFrom(backgroundColor:brand),icon:const Icon(Icons.navigation),label:const Text('فتح الاتجاهات في خرائط Google'))]))]));}
+}

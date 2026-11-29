@@ -1,0 +1,77 @@
+import express from 'express';
+import { randomUUID } from 'node:crypto';
+import cors from 'cors';
+import helmet from 'helmet';
+import authRoutes from './routes.auth';
+import catalogRoutes from './routes.catalog';
+import commerceRoutes from './routes.commerce';
+import adminRoutes from './routes.admin';
+import deliveryRoutes from './routes.delivery';
+import metaRoutes from './routes.meta';
+import whatsappRoutes from './routes.whatsapp';
+import instagramRoutes from './routes.instagram';
+import mediaRoutes from './routes.media';
+import designRoutes from './routes.design';
+import assistantRoutes from './routes.assistant';
+import socialRoutes from './routes.social';
+import marketingRoutes from './routes.marketing';
+import crmRoutes from './routes.crm';
+import { config } from './config';
+import { pool } from './db';
+
+export function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    const requestId = randomUUID();
+    res.setHeader('X-Request-Id', requestId);
+    (req as express.Request & { requestId?: string }).requestId = requestId;
+    next();
+  });
+  app.use(helmet());
+  app.use(cors({ origin: config.corsOrigin.split(',').map((v) => v.trim()) }));
+  app.use(express.json({ limit: '1mb', verify: (req, _res, buffer) => {
+    if (req.originalUrl?.startsWith('/api/meta/webhook') || req.originalUrl?.startsWith('/api/whatsapp/webhook') || req.originalUrl?.startsWith('/api/instagram/webhook')) {
+      (req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
+    }
+  } }));
+
+  // Liveness is process-only; readiness additionally verifies the database.
+  app.get('/api/live', (_req, res) => {
+    res.json({ success: true, service: 'lunzera-api', status: 'alive' });
+  });
+  const readiness = async (_req: express.Request, res: express.Response) => {
+    try {
+      await pool.query('SELECT 1');
+      res.json({ success: true, service: 'lunzera-api', status: 'ready', database: 'connected' });
+    } catch {
+      res.status(503).json({ success: false, service: 'lunzera-api', status: 'not_ready', database: 'unavailable' });
+    }
+  };
+  app.get('/api/ready', readiness);
+  // Keep the existing health endpoint for backwards compatibility.
+  app.get('/api/health', readiness);
+  app.use('/api/auth', authRoutes);
+  app.use('/api', catalogRoutes);
+  app.use('/api', commerceRoutes);
+  app.use('/api', deliveryRoutes);
+  app.use('/api', metaRoutes);
+  app.use('/api', whatsappRoutes);
+  app.use('/api', instagramRoutes);
+  app.use('/api', mediaRoutes);
+  app.use('/api', designRoutes);
+  app.use('/api', assistantRoutes);
+  app.use('/api', socialRoutes);
+  app.use('/api', marketingRoutes);
+  app.use('/api', crmRoutes);
+  app.use('/api', adminRoutes);
+
+  app.use((_req, res) => res.status(404).json({ success: false, message: 'المسار غير موجود.' }));
+  app.use((error: unknown, req: express.Request & { requestId?: string }, res: express.Response, _next: express.NextFunction) => {
+    const requestId = req.requestId || 'unknown';
+    const detail = error instanceof Error ? { name: error.name, message: error.message, stack: config.nodeEnv === 'production' ? undefined : error.stack } : { error: String(error) };
+    console.error(JSON.stringify({ level: 'error', event: 'api.unhandled_error', requestId, method: req.method, path: req.path, ...detail }));
+    res.status(500).json({ success: false, message: 'حدث خطأ داخلي. حاول لاحقاً.', requestId });
+  });
+  return app;
+}

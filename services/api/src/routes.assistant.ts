@@ -1,0 +1,44 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import rateLimit from 'express-rate-limit';
+import { requireAuth, requireAdmin } from './auth';
+
+const router = Router();
+const limiter = rateLimit({ windowMs: 60_000, limit: 12, standardHeaders: true, legacyHeaders: false,
+  message: { success: false, message: 'تم تجاوز عدد طلبات المساعد مؤقتاً. حاول بعد دقيقة.' } });
+const model = process.env.OPENAI_MODEL || 'gpt-6.2-astra';
+
+router.get('/admin/assistant/status', requireAuth, requireAdmin, (_req, res) => {
+  res.json({ success: true, configured: Boolean(process.env.OPENAI_API_KEY), model: process.env.OPENAI_API_KEY ? model : null,
+    mode: 'draft_only', autoSend: false });
+});
+
+// Generates a draft only. It never sends messages to customers or social platforms.
+router.post('/admin/assistant/draft', requireAuth, requireAdmin, limiter, async (req, res) => {
+  const parsed = z.object({
+    task: z.enum(['customer_reply','product_caption','campaign_ideas','rewrite']),
+    text: z.string().trim().min(2).max(5000),
+    context: z.string().trim().max(4000).optional(),
+    tone: z.enum(['luxury','friendly','professional']).default('friendly'),
+    language: z.enum(['ar','en']).default('ar')
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success:false, message:'بيانات الطلب غير صحيحة.' });
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return res.status(503).json({ success:false, message:'المساعد غير مفعّل. أضف OPENAI_API_KEY إلى بيئة الخادم ثم أعد تشغيل API.' });
+  const taskLabels = { customer_reply:'اكتب مسودة رد لخدمة العملاء', product_caption:'اكتب وصفاً تسويقياً لمنتج', campaign_ideas:'اقترح أفكار حملة تسويقية', rewrite:'حسّن النص مع الحفاظ على معناه' };
+  const toneLabels = { luxury:'فاخر وراقٍ', friendly:'ودود وواضح', professional:'احترافي ومباشر' };
+  try {
+    const response = await fetch('https://api.openai.com/v1/responses', {
+      method:'POST', headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${apiKey}` },
+      body:JSON.stringify({ model, instructions:`أنت مساعد كتابة لمتجر أزياء اسمه LUNZERA. ${taskLabels[parsed.data.task]}. اكتب باللغة ${parsed.data.language === 'ar' ? 'العربية' : 'الإنجليزية'} وبأسلوب ${toneLabels[parsed.data.tone]}. لا تخترع أسعاراً أو مخزوناً أو سياسات شحن أو استرجاع. إذا كانت معلومة ناقصة فاذكر أنها تحتاج تأكيداً. أخرج نصاً مقترحاً فقط ولا تدّع إرسال أي رسالة.`, input:`النص أو الطلب:\n${parsed.data.text}\n\nسياق إضافي موثوق من الموظف:\n${parsed.data.context || 'لا يوجد'}` })
+    });
+    const data = await response.json() as { output_text?:string; error?:{message?:string} };
+    if (!response.ok) return res.status(502).json({ success:false, message:data.error?.message || 'تعذر إنشاء المسودة من مزود الذكاء الاصطناعي.' });
+    const draft = (data.output_text || '').trim();
+    if (!draft) return res.status(502).json({ success:false, message:'لم يرجع المساعد نصاً قابلاً للاستخدام.' });
+    return res.json({ success:true, draft, autoSent:false, requiresHumanApproval:true });
+  } catch {
+    return res.status(502).json({ success:false, message:'تعذر الاتصال بخدمة المساعد حالياً.' });
+  }
+});
+export default router;

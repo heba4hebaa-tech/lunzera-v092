@@ -1,0 +1,9 @@
+-- LUNZERA V0.9
+-- Media objects are stored in an S3-compatible bucket; this database migration is
+-- intentionally not required because product_media already stores media_url.
+-- Keep bucket credentials in the API environment only.
+-- Recommended bucket policy:
+-- 1) Allow public GET only for the product-media prefix (or use a CDN).
+-- 2) Deny public LIST and all public writes.
+-- 3) Allow API credentials to PutObject only under lunzera/products/*.
+-- 4) Configure bucket CORS to allow PUT from the admin web origin with Content-Type.

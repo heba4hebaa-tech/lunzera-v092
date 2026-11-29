@@ -1,0 +1,65 @@
+name: LUNZERA Quality Checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  api:
+    name: API tests and TypeScript build
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: lunzera_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d lunzera_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/lunzera_test
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/lunzera_test
+      JWT_SECRET: lunzera-ci-secret-at-least-32-characters-long
+    defaults:
+      run:
+        working-directory: services/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - name: Apply database migrations to isolated test database
+        working-directory: .
+        run: |
+          for migration in database/*.sql; do
+            echo "Applying $migration"
+            PGPASSWORD=postgres psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
+          done
+      - run: npm test
+      - run: npm run build
+
+  flutter:
+    name: Flutter analyze and tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [shop_mobile, admin_mobile, delivery_mobile]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - working-directory: apps/${{ matrix.app }}
+        run: flutter pub get
+      - working-directory: apps/${{ matrix.app }}
+        run: flutter analyze
+      - working-directory: apps/${{ matrix.app }}
+        run: flutter test
